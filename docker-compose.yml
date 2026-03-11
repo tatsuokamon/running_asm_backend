@@ -1,0 +1,64 @@
+services:
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: practice
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: practice_db
+
+    ports:
+      - "1234:5432"
+
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U practice -d practice_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    ports:
+      - "2345:6379"
+
+  migration:
+    image: tatsuokamon/asm_serv:latest
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://practice:test@postgres:5432/practice_db
+    command: ["./migration", "up"]
+
+  scrape_serv:
+    image: tatsuokamon/scrape_serv:latest
+    depends_on:
+      - redis
+      - postgres
+      - migration
+    environment:
+      REDIS_URL: redis://redis:6379
+      RUSL_LOG: info
+
+  asm_serv:
+    image: tatsuokamon/asm_serv:latest
+    depends_on:
+      - redis
+      - postgres
+      - scrape_serv
+      - migration
+    ports:
+      - "4000:80"
+    environment:
+      REDIS_URL: redis://redis:6379
+      DB_URL: postgres://practice:test@postgres:5432/practice_db
+      EXPOSED_HOST: localhost:80
+      RUSL_LOG: info
+    command: ["./backend"]
